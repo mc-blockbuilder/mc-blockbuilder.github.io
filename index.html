@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Block Builder to Command Block</title>
+<style>
+  :root { --bg:#0f1115; --panel:#171a21; --line:#2a2f3a; --text:#e8eaf0; --muted:#8b93a7; --accent:#4cc38a; --warn:#ffb86b; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--text); font-family:system-ui, sans-serif; overflow:hidden; }
+  #app { display:grid; grid-template-columns:250px 1fr 360px; height:100vh; }
+  aside { background:var(--panel); padding:14px; overflow:auto; }
+  #left { border-right:1px solid var(--line); }
+  #right { border-left:1px solid var(--line); }
+  h1 { font-size:16px; margin:0 0 6px; }
+  h2 { font-size:11px; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); margin:18px 0 8px; }
+  button { background:#232834; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:7px 10px; cursor:pointer; font:inherit; font-size:13px; }
+  button:hover { border-color:var(--accent); }
+  button.on { background:var(--accent); color:#0b1d14; border-color:var(--accent); font-weight:600; }
+  .row { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+  .swatches { display:grid; grid-template-columns:repeat(2,1fr); gap:6px; }
+  .sw { height:40px; border-radius:6px; border:2px solid transparent; cursor:pointer; font-size:10px; display:flex; align-items:flex-end; justify-content:center; color:#fff; text-shadow:0 1px 2px #000; padding-bottom:3px; overflow:hidden; }
+  .sw.on { border-color:#fff; }
+  input[type=text], input[type=number] { width:100%; background:#0d0f14; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:7px; font:13px ui-monospace, monospace; }
+  input[type=number] { width:64px; }
+  label { font-size:12px; color:var(--muted); display:flex; align-items:center; gap:4px; }
+  .small { color:var(--muted); font-size:12px; line-height:1.5; }
+  .warn { color:var(--warn); font-size:12px; margin-top:8px; white-space:pre-line; }
+  .err { color:#ff7b7b; font-size:12px; margin-top:4px; }
+  #view { position:relative; min-width:0; min-height:0; }
+  #view canvas { display:block; }
+  #hud { position:absolute; left:10px; bottom:10px; color:var(--muted); font-size:12px; background:#000a; padding:6px 8px; border-radius:6px; pointer-events:none; }
+  .card { background:#0d0f14; border:1px solid var(--line); border-radius:8px; padding:9px; margin-top:8px; }
+  .card .ch { font-size:12px; color:var(--muted); margin-bottom:6px; }
+  .card code { display:block; font:12px ui-monospace, monospace; word-break:break-all; color:#cfe9ff; margin-bottom:6px; }
+  ol.steps { padding-left:18px; margin:6px 0 0; }
+  ol.steps li { margin-bottom:5px; }
+</style>
+</head>
+<body>
+<div id="app">
+  <aside id="left">
+    <h1>Block Builder</h1>
+    <div class="small">Left-click a face to place. Right-click or Shift-click to erase. Drag to orbit, scroll to zoom.</div>
+
+    <h2>Mode</h2>
+    <div class="row">
+      <button id="modePlace" class="on">Place</button>
+      <button id="modeErase">Erase</button>
+      <button id="clear">Clear all</button>
+    </div>
+
+    <h2>Block</h2>
+    <div class="swatches" id="swatches"></div>
+
+    <h2>Custom block id</h2>
+    <input type="text" id="customId" placeholder="oak_stairs[facing=east]" spellcheck="false">
+    <div class="row" style="margin-top:6px"><button id="useCustom">Use this block</button></div>
+    <div id="customErr" class="err"></div>
+    <div class="small" style="margin-top:8px">Current block: <b id="cur"></b></div>
+  </aside>
+
+  <div id="view"><div id="hud"></div></div>
+
+  <aside id="right">
+    <h2>Where the build goes</h2>
+    <div class="small">Command block #1 is the reference point. The build's lowest corner is placed at this offset from it, in blocks. The default (0, 1, 0) keeps the build one block above the command block so it never overwrites it.</div>
+    <div class="row" style="margin-top:8px">
+      <label>X <input type="number" id="dx" value="0"></label>
+      <label>Y <input type="number" id="dy" value="1"></label>
+      <label>Z <input type="number" id="dz" value="0"></label>
+    </div>
+
+    <div class="row" style="margin-top:12px">
+      <button id="gen">Generate commands</button>
+    </div>
+    <div id="summary" class="small" style="margin-top:10px"></div>
+    <div id="warn" class="warn"></div>
+    <div id="out"></div>
+
+    <h2>How to run it</h2>
+    <ol class="steps small">
+      <li>Enable cheats in your world and make sure you have operator permission.</li>
+      <li>Place command block #1 where you want the reference point. Set it to <b>Impulse</b>, <b>Needs Redstone</b> on, and paste command #1.</li>
+      <li>Place command block #2 one block east of #1 (<code>~1 ~ ~</code> from #1). Set it to <b>Chain</b>, <b>Unconditional</b>, and <b>Always Active</b> on. Facing east, paste command #2.</li>
+      <li>Repeat for each card, moving one block further east each time. Keep them all facing east.</li>
+      <li>Trigger #1 with a button or lever. The chain runs in order and builds your design.</li>
+    </ol>
+  </aside>
+</div>
+
+<script type="importmap">
+{ "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+/* ---------- palette ---------- */
+const PALETTE = [
+  ['stone','#7d7d7d'],['cobblestone','#6b6b6b'],['dirt','#8b5a2b'],['grass_block','#5a9e3a'],
+  ['oak_planks','#b8925a'],['spruce_planks','#7a5a3a'],['oak_log','#6e5030'],['sand','#e0d28a'],
+  ['glass','#bfe6f2'],['water','#3060c0'],['bricks','#9a4a3a'],['gold_block','#f0c419'],
+  ['iron_block','#d8d8d8'],['diamond_block','#5ee0e0'],['emerald_block','#2ecc71'],['redstone_block','#b01e1e'],
+  ['obsidian','#1a1030'],['netherrack','#6e2a2a'],['snow_block','#f5f8ff'],['oak_leaves','#3f8f3f'],
+  ['white_wool','#eeeeee'],['black_wool','#222222'],['red_wool','#c03030'],['blue_wool','#3050c0']
+];
+const PALETTE_MAP = new Map(PALETTE);
+const CUSTOM_RE = /^(minecraft:)?[a-z0-9_]+(\[[a-z0-9_=,:\-]*\])?$/;
+const FILL_LIMIT = 32768;
+const STORE_KEY = 'block-builder-v1';
+
+/* ---------- state ---------- */
+const cells = new Map();          // "x,y,z" -> {x,y,z,id,mesh}
+let currentId = 'stone';
+let mode = 'place';
+const K = (x, y, z) => x + ',' + y + ',' + z;
+const plainId = id => id.replace(/^minecraft:/, '');
+
+/* ---------- three.js scene ---------- */
+const view = document.getElementById('view');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+view.appendChild(renderer.domElement);
+const canvas = renderer.domElement;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x12151c);
+const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 1000);
+camera.position.set(14, 16, 18);
+
+const controls = new OrbitControls(camera, canvas);
+controls.target.set(0, 2, 0);
+controls.enableDamping = true;
+controls.update();
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 1.1));
+const sun = new THREE.DirectionalLight(0xffffff, 1.2);
+sun.position.set(10, 20, 8);
+scene.add(sun);
+
+const grid = new THREE.GridHelper(64, 64, 0x3a4150, 0x262b36);
+scene.add(grid);
+
+// invisible ground plane used for picking empty space at y = 0
+const ground = new THREE.Mesh(
+  new THREE.PlaneGeometry(64, 64),
+  new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
+);
+ground.rotation.x = -Math.PI / 2;
+scene.add(ground);
+
+const boxGeo = new THREE.BoxGeometry(1, 1, 1);
+const matCache = new Map();
+function colorFor(id) {
+  const base = plainId(id).split('[')[0];
+  if (PALETTE_MAP.has(base)) return PALETTE_MAP.get(base);
+  let h = 0;
+  for (const ch of base) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return `hsl(${h % 360} 45% 55%)`;
+}
+function matFor(id) {
+  if (!matCache.has(id)) matCache.set(id, new THREE.MeshLambertMaterial({ color: colorFor(id) }));
+  return matCache.get(id);
+}
+
+function resize() {
+  const w = view.clientWidth, h = view.clientHeight;
+  renderer.setSize(w, h);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', resize);
+resize();
+renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
+
+/* ---------- cell editing ---------- */
+function setCell(x, y, z, id) {
+  const k = K(x, y, z);
+  const c = cells.get(k);
+  if (c) { c.id = id; c.mesh.material = matFor(id); return; }
+  const mesh = new THREE.Mesh(boxGeo, matFor(id));
+  mesh.position.set(x + 0.5, y + 0.5, z + 0.5);
+  mesh.userData.key = k;
+  scene.add(mesh);
+  cells.set(k, { x, y, z, id, mesh });
+}
+function removeCell(x, y, z) {
+  const k = K(x, y, z);
+  const c = cells.get(k);
+  if (!c) return;
+  scene.remove(c.mesh);
+  cells.delete(k);
+}
+
+/* ---------- picking ---------- */
+const ray = new THREE.Raycaster();
+const ndc = new THREE.Vector2();
+function pick(e) {
+  const r = canvas.getBoundingClientRect();
+  ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  const meshes = [...cells.values()].map(c => c.mesh);
+  const hits = ray.intersectObjects([ground, ...meshes], false);
+  return hits[0] || null;
+}
+
+let downAt = null;
+canvas.addEventListener('pointerdown', e => { downAt = { x: e.clientX, y: e.clientY }; });
+canvas.addEventListener('pointerup', e => {
+  if (!downAt) return;
+  const moved = Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y);
+  downAt = null;
+  if (moved > 5) return; // it was a drag (orbit), not a click
+  const erase = mode === 'erase' || e.button === 2 || e.shiftKey;
+  const hit = pick(e);
+  if (!hit) return;
+  if (hit.object === ground) {
+    if (!erase) setCell(Math.floor(hit.point.x), 0, Math.floor(hit.point.z), currentId);
+  } else {
+    const c = cells.get(hit.object.userData.key);
+    if (erase) {
+      removeCell(c.x, c.y, c.z);
+    } else {
+      const n = hit.face.normal;
+      setCell(c.x + Math.round(n.x), c.y + Math.round(n.y), c.z + Math.round(n.z), currentId);
+    }
+  }
+  afterEdit();
+});
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+/* ---------- UI: palette, modes, custom id ---------- */
+const swWrap = document.getElementById('swatches');
+const swEls = new Map();
+for (const [name, color] of PALETTE) {
+  const b = document.createElement('div');
+  b.className = 'sw';
+  b.style.background = color;
+  b.textContent = name.replace(/_/g, ' ');
+  b.title = 'minecraft:' + name;
+  b.onclick = () => setCurrent(name);
+  swWrap.appendChild(b);
+  swEls.set(name, b);
+}
+
+function setCurrent(id) {
+  currentId = id;
+  document.getElementById('cur').textContent = 'minecraft:' + id;
+  for (const [name, el] of swEls) el.classList.toggle('on', name === id);
+  document.getElementById('hud').textContent = `Mode: ${mode} · Block: ${id} · ${cells.size} blocks`;
+}
+
+function setMode(m) {
+  mode = m;
+  document.getElementById('modePlace').classList.toggle('on', m === 'place');
+  document.getElementById('modeErase').classList.toggle('on', m === 'erase');
+  setCurrent(currentId);
+}
+document.getElementById('modePlace').onclick = () => setMode('place');
+document.getElementById('modeErase').onclick = () => setMode('erase');
+
+document.getElementById('clear').onclick = () => {
+  if (!cells.size || !confirm('Remove every block?')) return;
+  for (const c of [...cells.values()]) removeCell(c.x, c.y, c.z);
+  afterEdit();
+};
+
+const customInput = document.getElementById('customId');
+const customErr = document.getElementById('customErr');
+document.getElementById('useCustom').onclick = () => {
+  const v = customInput.value.trim();
+  if (!CUSTOM_RE.test(v)) {
+    customErr.textContent = 'Use a block id like oak_stairs or oak_stairs[facing=east].';
+    return;
+  }
+  customErr.textContent = '';
+  setCurrent(plainId(v));
+};
+
+/* ---------- persistence ---------- */
+function save() {
+  try {
+    localStorage.setItem(STORE_KEY, JSON.stringify([...cells.values()].map(({ x, y, z, id }) => ({ x, y, z, id }))));
+  } catch (_) {}
+}
+function load() {
+  try {
+    const arr = JSON.parse(localStorage.getItem(STORE_KEY) || '[]');
+    for (const b of arr) setCell(b.x, b.y, b.z, b.id);
+  } catch (_) {}
+}
+function afterEdit() {
+  save();
+  setCurrent(currentId);
+}
+
+/* ---------- command generation ---------- */
+// Greedily merge same-block cells into boxes (fewer commands, fewer blocks needed).
+function computeBoxes() {
+  const list = [...cells.values()].sort((a, b) => a.y - b.y || a.z - b.z || a.x - b.x);
+  const done = new Set();
+  const free = (x, y, z, id) => {
+    const k = K(x, y, z);
+    const c = cells.get(k);
+    return !!c && c.id === id && !done.has(k);
+  };
+  const boxes = [];
+  for (const c of list) {
+    if (done.has(K(c.x, c.y, c.z))) continue;
+    const id = c.id;
+    let x2 = c.x;
+    while (free(x2 + 1, c.y, c.z, id)) x2++;
+
+    let z2 = c.z;
+    grow_z: while (true) {
+      for (let x = c.x; x <= x2; x++) if (!free(x, c.y, z2 + 1, id)) break grow_z;
+      z2++;
+    }
+
+    let y2 = c.y;
+    grow_y: while (true) {
+      for (let z = c.z; z <= z2; z++)
+        for (let x = c.x; x <= x2; x++)
+          if (!free(x, y2 + 1, z, id)) break grow_y;
+      y2++;
+    }
+
+    for (let y = c.y; y <= y2; y++)
+      for (let z = c.z; z <= z2; z++)
+        for (let x = c.x; x <= x2; x++) done.add(K(x, y, z));
+
+    boxes.push({ x1: c.x, y1: c.y, z1: c.z, x2, y2, z2, id });
+  }
+  return boxes;
+}
+
+// "~" for zero, otherwise "~n" (works for negatives too)
+const fx = v => (v === 0 ? '~' : '~' + v);
+
+function generate() {
+  const out = document.getElementById('out');
+  const summary = document.getElementById('summary');
+  const warnEl = document.getElementById('warn');
+  out.innerHTML = '';
+  warnEl.textContent = '';
+
+  if (!cells.size) {
+    summary.textContent = 'Place some blocks first.';
+    return;
+  }
+
+  const dx = parseInt(document.getElementById('dx').value, 10) || 0;
+  const dy = parseInt(document.getElementById('dy').value, 10) || 0;
+  const dz = parseInt(document.getElementById('dz').value, 10) || 0;
+
+  const list = [...cells.values()];
+  const mn = {
+    x: Math.min(...list.map(c => c.x)),
+    y: Math.min(...list.map(c => c.y)),
+    z: Math.min(...list.map(c => c.z))
+  };
+
+  const boxes = computeBoxes();
+  const N = boxes.length;
+  const warnings = [];
+
+  // Command block #k sits at ~k ~ ~ from #1. Make sure the build never covers those spots.
+  const built = new Set(list.map(c => [c.x - mn.x + dx, c.y - mn.y + dy, c.z - mn.z + dz].join(',')));
+  const clashes = [];
+  for (let k = 0; k < N; k++) if (built.has([k, 0, 0].join(','))) clashes.push(k + 1);
+  if (clashes.length) {
+    warnings.push(`The build covers the command block spot for #${clashes.join(', #')}. Raise the Y offset so the build sits above the row.`);
+  }
+
+  const bigBoxes = boxes.filter(b => (b.x2 - b.x1 + 1) * (b.y2 - b.y1 + 1) * (b.z2 - b.z1 + 1) > FILL_LIMIT);
+  if (bigBoxes.length) warnings.push(`${bigBoxes.length} box(es) exceed the 32768-block /fill limit.`);
+  if (N > 200) warnings.push(`${N} command blocks is a lot. Consider a simpler build.`);
+
+  summary.textContent = `${cells.size} blocks → ${N} boxes → ${N} command block${N === 1 ? '' : 's'}`;
+  warnEl.textContent = warnings.join('\n');
+
+  boxes.forEach((b, k) => {
+    // Relative coordinates from THIS command block's position (#1 is at k=0, row runs east).
+    const X1 = b.x1 - mn.x + dx - k, Y1 = b.y1 - mn.y + dy, Z1 = b.z1 - mn.z + dz;
+    const X2 = b.x2 - mn.x + dx - k, Y2 = b.y2 - mn.y + dy, Z2 = b.z2 - mn.z + dz;
+    const block = b.id.includes(':') ? b.id : 'minecraft:' + b.id;
+    const single = b.x1 === b.x2 && b.y1 === b.y2 && b.z1 === b.z2;
+    const cmd = single
+      ? `/setblock ${fx(X1)} ${fx(Y1)} ${fx(Z1)} ${block}`
+      : `/fill ${fx(X1)} ${fx(Y1)} ${fx(Z1)} ${fx(X2)} ${fx(Y2)} ${fx(Z2)} ${block}`;
+
+    const card = document.createElement('div');
+    card.className = 'card';
+
+    const head = document.createElement('div');
+    head.className = 'ch';
+    head.textContent = k === 0
+      ? `Command block #1: Impulse, Needs Redstone on. Place here.`
+      : `Command block #${k + 1}: Chain, Always Active, Unconditional. Place at ~${k} ~ ~ from #1.`;
+    card.appendChild(head);
+
+    const code = document.createElement('code');
+    code.textContent = cmd;
+    card.appendChild(code);
+
+    const btn = document.createElement('button');
+    btn.textContent = 'Copy #' + (k + 1);
+    btn.onclick = () => {
+      navigator.clipboard.writeText(cmd).then(
+        () => { btn.textContent = 'Copied'; setTimeout(() => btn.textContent = 'Copy #' + (k + 1), 1200); },
+        () => { btn.textContent = 'Copy failed'; }
+      );
+    };
+    card.appendChild(btn);
+    out.appendChild(card);
+  });
+}
+document.getElementById('gen').onclick = generate;
+
+/* ---------- start ---------- */
+load();
+setCurrent(currentId);
+</script>
+</body>
+</html>
