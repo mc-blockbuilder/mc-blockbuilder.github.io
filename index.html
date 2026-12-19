@@ -51,7 +51,8 @@
     </div>
     <div class="small" style="margin-top:8px">Left-click a face to place. Right-click or Shift-click to erase. Drag to orbit, scroll to zoom.</div>
     <input type="text" id="search" placeholder="Search blocks…" spellcheck="false" style="margin-top:10px">
-    <div class="small" id="status">Loading blocks…</div>
+    <input type="file" id="jar" accept=".jar,.zip" style="margin-top:8px;font-size:12px;color:var(--muted)">
+    <div class="small" id="status">Pick your Minecraft client .jar (for example .minecraft/versions/1.21.4/1.21.4.jar). It is read locally and never uploaded.</div>
     <div id="list"></div>
     <div class="small" style="margin-top:6px">Current: <b id="cur"></b></div>
   </aside>
@@ -82,6 +83,7 @@
   </aside>
 </div>
 
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script type="importmap">
 { "imports": {
     "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
@@ -93,7 +95,8 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
-/* ---------- asset source: bundled in ./data and ./textures ---------- */
+/* ---------- asset source: the user's own client jar, read locally ---------- */
+let ZIP = null;
 const DEG = Math.PI / 180;
 const SKIP = new Set(['air', 'cave_air', 'void_air']);
 const FILL_LIMIT = 32768;
@@ -179,15 +182,18 @@ function boundsOf(applies) {
 /* ---------- textures ---------- */
 const texLoader = new THREE.TextureLoader();
 texLoader.setCrossOrigin('anonymous');
-function loadTexFromBundle(name) {
-  return texLoader.loadAsync('textures/' + name + '.png');
+async function loadTexFromZip(name) {
+  const f = ZIP.file('assets/minecraft/textures/block/' + name + '.png');
+  if (!f) throw new Error('missing texture ' + name);
+  const url = URL.createObjectURL(await f.async('blob'));
+  return texLoader.loadAsync(url);
 }
 const TEXOBJ = new Map();   // name -> Texture | null
 const TEXP = new Map();     // name -> Promise
 function loadTex(name) {
   if (TEXOBJ.has(name)) return Promise.resolve(TEXOBJ.get(name));
   if (!TEXP.has(name)) {
-    TEXP.set(name, loadTexFromBundle(name).then(t => {
+    TEXP.set(name, loadTexFromZip(name).then(t => {
       t.magFilter = THREE.NearestFilter;
       t.minFilter = THREE.NearestFilter;
       t.colorSpace = THREE.SRGBColorSpace;
@@ -622,14 +628,21 @@ function generate() {
 document.getElementById('gen').onclick = generate;
 
 /* ---------- boot ---------- */
-async function startApp() {
+async function startFromJar(file) {
   const status = document.getElementById('status');
   try {
-    const bundle = await fetch('data/blocks.json').then(r => {
-      if (!r.ok) throw new Error('data/blocks.json not found (HTTP ' + r.status + ')');
-      return r.json();
-    });
-    const st = bundle.states, md = bundle.models;
+    status.textContent = 'Reading jar…';
+    ZIP = await JSZip.loadAsync(file);
+    const paths = Object.keys(ZIP.files);
+    const stateFiles = paths.filter(p => /^assets\/minecraft\/blockstates\/[^/]+\.json$/.test(p));
+    const modelFiles = paths.filter(p => /^assets\/minecraft\/models\/block\/[^/]+\.json$/.test(p));
+    const st = {}, md = {};
+    const bare = p => p.split('/').pop().replace(/\.json$/, '');
+    await Promise.all([
+      ...stateFiles.map(async p => { st[bare(p)] = JSON.parse(await ZIP.file(p).async('string')); }),
+      ...modelFiles.map(async p => { md[bare(p)] = JSON.parse(await ZIP.file(p).async('string')); })
+    ]);
+    if (!stateFiles.length) throw new Error('no blockstates found, is this a Minecraft client jar?');
     STATES = st;
     MODELS = md;
     NAMES = Object.keys(st).filter(n => !SKIP.has(n)).sort((a, b) => titleOf(a).localeCompare(titleOf(b)));
@@ -645,7 +658,9 @@ async function startApp() {
   }
 }
 
-startApp();
+document.getElementById('jar').addEventListener('change', e => {
+  if (e.target.files[0]) startFromJar(e.target.files[0]);
+});
 searchEl.dispatchEvent(new Event('input'));
 </script>
 </body>
