@@ -8,25 +8,28 @@
   :root { --bg:#0f1115; --panel:#171a21; --line:#2a2f3a; --text:#e8eaf0; --muted:#8b93a7; --accent:#4cc38a; --warn:#ffb86b; }
   * { box-sizing:border-box; }
   html, body { margin:0; height:100%; background:var(--bg); color:var(--text); font-family:system-ui, sans-serif; overflow:hidden; }
-  #app { display:grid; grid-template-columns:250px 1fr 360px; height:100vh; }
+  #app { display:grid; grid-template-columns:320px 1fr 360px; height:100vh; }
   aside { background:var(--panel); padding:14px; overflow:auto; }
-  #left { border-right:1px solid var(--line); }
+  #left { border-right:1px solid var(--line); display:flex; flex-direction:column; min-height:0; }
   #right { border-left:1px solid var(--line); }
-  h1 { font-size:16px; margin:0 0 6px; }
+  h1 { font-size:16px; margin:0 0 8px; }
   h2 { font-size:11px; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); margin:18px 0 8px; }
   button { background:#232834; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:7px 10px; cursor:pointer; font:inherit; font-size:13px; }
   button:hover { border-color:var(--accent); }
   button.on { background:var(--accent); color:#0b1d14; border-color:var(--accent); font-weight:600; }
   .row { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
-  .swatches { display:grid; grid-template-columns:repeat(2,1fr); gap:6px; }
-  .sw { height:40px; border-radius:6px; border:2px solid transparent; cursor:pointer; font-size:10px; display:flex; align-items:flex-end; justify-content:center; color:#fff; text-shadow:0 1px 2px #000; padding-bottom:3px; overflow:hidden; }
-  .sw.on { border-color:#fff; }
   input[type=text], input[type=number] { width:100%; background:#0d0f14; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:7px; font:13px ui-monospace, monospace; }
   input[type=number] { width:64px; }
   label { font-size:12px; color:var(--muted); display:flex; align-items:center; gap:4px; }
   .small { color:var(--muted); font-size:12px; line-height:1.5; }
   .warn { color:var(--warn); font-size:12px; margin-top:8px; white-space:pre-line; }
-  .err { color:#ff7b7b; font-size:12px; margin-top:4px; }
+  #list { overflow:auto; flex:1; min-height:0; margin-top:8px; border-top:1px solid var(--line); padding-top:6px; }
+  .item { display:flex; gap:10px; align-items:center; padding:4px 6px; border-radius:6px; cursor:pointer; }
+  .item:hover { background:#1d222c; }
+  .item.on { background:#1f3a2e; }
+  .item canvas { width:48px; height:48px; background:#0d0f14; border-radius:6px; flex:none; }
+  .item .nm { font-size:13px; }
+  .item .sz { font-size:11px; color:var(--muted); margin-top:2px; }
   #view { position:relative; min-width:0; min-height:0; }
   #view canvas { display:block; }
   #hud { position:absolute; left:10px; bottom:10px; color:var(--muted); font-size:12px; background:#000a; padding:6px 8px; border-radius:6px; pointer-events:none; }
@@ -40,40 +43,30 @@
 <body>
 <div id="app">
   <aside id="left">
-    <h1>Block Builder</h1>
-    <div class="small">Left-click a face to place. Right-click or Shift-click to erase. Drag to orbit, scroll to zoom.</div>
-
-    <h2>Mode</h2>
+    <h1>Blocks</h1>
     <div class="row">
       <button id="modePlace" class="on">Place</button>
       <button id="modeErase">Erase</button>
       <button id="clear">Clear all</button>
     </div>
-
-    <h2>Block</h2>
-    <div class="swatches" id="swatches"></div>
-
-    <h2>Custom block id</h2>
-    <input type="text" id="customId" placeholder="oak_stairs[facing=east]" spellcheck="false">
-    <div class="row" style="margin-top:6px"><button id="useCustom">Use this block</button></div>
-    <div id="customErr" class="err"></div>
-    <div class="small" style="margin-top:8px">Current block: <b id="cur"></b></div>
+    <div class="small" style="margin-top:8px">Left-click a face to place. Right-click or Shift-click to erase. Drag to orbit, scroll to zoom.</div>
+    <input type="text" id="search" placeholder="Search blocks…" spellcheck="false" style="margin-top:10px">
+    <div class="small" id="status">Loading block data…</div>
+    <div id="list"></div>
+    <div class="small" style="margin-top:6px">Current: <b id="cur"></b></div>
   </aside>
 
   <div id="view"><div id="hud"></div></div>
 
   <aside id="right">
     <h2>Where the build goes</h2>
-    <div class="small">Command block #1 is the reference point. The build's lowest corner is placed at this offset from it, in blocks. The default (0, 1, 0) keeps the build one block above the command block so it never overwrites it.</div>
+    <div class="small">Command block #1 is the reference point. The build's lowest corner sits at this offset from it, in blocks. The default (0, 1, 0) keeps the build one block above the row of command blocks.</div>
     <div class="row" style="margin-top:8px">
       <label>X <input type="number" id="dx" value="0"></label>
       <label>Y <input type="number" id="dy" value="1"></label>
       <label>Z <input type="number" id="dz" value="0"></label>
     </div>
-
-    <div class="row" style="margin-top:12px">
-      <button id="gen">Generate commands</button>
-    </div>
+    <div class="row" style="margin-top:12px"><button id="gen">Generate commands</button></div>
     <div id="summary" class="small" style="margin-top:10px"></div>
     <div id="warn" class="warn"></div>
     <div id="out"></div>
@@ -82,8 +75,8 @@
     <ol class="steps small">
       <li>Enable cheats in your world and make sure you have operator permission.</li>
       <li>Place command block #1 where you want the reference point. Set it to <b>Impulse</b>, <b>Needs Redstone</b> on, and paste command #1.</li>
-      <li>Place command block #2 one block east of #1 (<code>~1 ~ ~</code> from #1). Set it to <b>Chain</b>, <b>Unconditional</b>, and <b>Always Active</b> on. Facing east, paste command #2.</li>
-      <li>Repeat for each card, moving one block further east each time. Keep them all facing east.</li>
+      <li>Place command block #2 one block east of #1. Set it to <b>Chain</b>, <b>Always Active</b> on, <b>Unconditional</b>, facing east, and paste command #2.</li>
+      <li>Repeat for each card, moving one block further east each time.</li>
       <li>Trigger #1 with a button or lever. The chain runs in order and builds your design.</li>
     </ol>
   </aside>
@@ -100,28 +93,207 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
-/* ---------- palette ---------- */
-const PALETTE = [
-  ['stone','#7d7d7d'],['cobblestone','#6b6b6b'],['dirt','#8b5a2b'],['grass_block','#5a9e3a'],
-  ['oak_planks','#b8925a'],['spruce_planks','#7a5a3a'],['oak_log','#6e5030'],['sand','#e0d28a'],
-  ['glass','#bfe6f2'],['water','#3060c0'],['bricks','#9a4a3a'],['gold_block','#f0c419'],
-  ['iron_block','#d8d8d8'],['diamond_block','#5ee0e0'],['emerald_block','#2ecc71'],['redstone_block','#b01e1e'],
-  ['obsidian','#1a1030'],['netherrack','#6e2a2a'],['snow_block','#f5f8ff'],['oak_leaves','#3f8f3f'],
-  ['white_wool','#eeeeee'],['black_wool','#222222'],['red_wool','#c03030'],['blue_wool','#3050c0']
-];
-const PALETTE_MAP = new Map(PALETTE);
-const CUSTOM_RE = /^(minecraft:)?[a-z0-9_]+(\[[a-z0-9_=,:\-]*\])?$/;
+/* ---------- asset source (loaded at runtime, not bundled here) ---------- */
+// Pinned copy of the Minecraft 1.21.4 block states, block models and block textures.
+const ASSET = 'https://cdn.jsdelivr.net/npm/minecraft-assets@1.19.0/minecraft-assets/data/1.21.4/';
+const DEG = Math.PI / 180;
+const SKIP = new Set(['air', 'cave_air', 'void_air']);
 const FILL_LIMIT = 32768;
-const STORE_KEY = 'block-builder-v1';
+const TINT = 0x91bd59;
+const STORE_KEY = 'block-builder-v2';
 
-/* ---------- state ---------- */
-const cells = new Map();          // "x,y,z" -> {x,y,z,id,mesh}
-let currentId = 'stone';
+let STATES = null, MODELS = null, NAMES = [];
+const cells = new Map();          // "x,y,z" -> { x, y, z, name, root }
+let currentName = 'stone';
 let mode = 'place';
 const K = (x, y, z) => x + ',' + y + ',' + z;
-const plainId = id => id.replace(/^minecraft:/, '');
+const strip = s => s.replace(/^minecraft:/, '').replace(/^block\//, '');
+const titleOf = n => n.split('_').map(w => w[0].toUpperCase() + w.slice(1)).join(' ');
 
-/* ---------- three.js scene ---------- */
+/* ---------- model resolution ---------- */
+function resolveModel(ref) {
+  const chain = [];
+  let cur = ref, guard = 0;
+  while (cur && guard++ < 12) {
+    const m = MODELS[strip(cur)];
+    if (!m) break;
+    chain.push(m);
+    cur = m.parent;
+  }
+  let elements = null;
+  const textures = {};
+  for (const m of chain) {
+    if (!elements && m.elements) elements = m.elements;
+    for (const [k, v] of Object.entries(m.textures || {})) if (!(k in textures)) textures[k] = v;
+  }
+  const resolve = ref => {
+    let s = ref, g = 0;
+    while (typeof s === 'string' && s.startsWith('#') && g++ < 12) s = textures[s.slice(1)];
+    return typeof s === 'string' ? strip(s) : null;
+  };
+  return { elements: elements || [], resolve };
+}
+
+// Choose which model parts to show for a block's default look.
+function condOK(c) {
+  if (c.OR) return c.OR.some(condOK);
+  if (c.AND) return c.AND.every(condOK);
+  return Object.values(c).every(v => String(v) === 'true');
+}
+function pickApplies(st) {
+  if (!st) return [];
+  if (st.variants) {
+    const v = Object.values(st.variants)[0];
+    const pick = Array.isArray(v) ? v[0] : v;
+    return pick && pick.model ? [pick] : [];
+  }
+  if (st.multipart) {
+    const out = [];
+    for (const part of st.multipart) {
+      if (!part.apply) continue;
+      if (!part.when || condOK(part.when)) out.push(Array.isArray(part.apply) ? part.apply[0] : part.apply);
+    }
+    return out;
+  }
+  return [];
+}
+
+/* ---------- sizes (pure math, no GPU work) ---------- */
+function boundsOf(applies) {
+  const min = new THREE.Vector3(Infinity, Infinity, Infinity);
+  const max = new THREE.Vector3(-Infinity, -Infinity, -Infinity);
+  for (const a of applies) {
+    const { elements } = resolveModel(a.model);
+    const e = new THREE.Euler(-(a.x || 0) * DEG, -(a.y || 0) * DEG, 0);
+    for (const el of elements) {
+      for (const xs of [el.from[0], el.to[0]])
+        for (const ys of [el.from[1], el.to[1]])
+          for (const zs of [el.from[2], el.to[2]]) {
+            const v = new THREE.Vector3((xs - 8) / 16, (ys - 8) / 16, (zs - 8) / 16).applyEuler(e);
+            min.min(v); max.max(v);
+          }
+    }
+  }
+  if (min.x === Infinity) return null;
+  return max.clone().sub(min).multiplyScalar(16); // in pixels (16 px = 1 block)
+}
+
+/* ---------- textures ---------- */
+const texLoader = new THREE.TextureLoader();
+texLoader.setCrossOrigin('anonymous');
+const TEXOBJ = new Map();   // name -> Texture | null
+const TEXP = new Map();     // name -> Promise
+function loadTex(name) {
+  if (TEXOBJ.has(name)) return Promise.resolve(TEXOBJ.get(name));
+  if (!TEXP.has(name)) {
+    TEXP.set(name, texLoader.loadAsync(ASSET + 'blocks/' + name + '.png').then(t => {
+      t.magFilter = THREE.NearestFilter;
+      t.minFilter = THREE.NearestFilter;
+      t.colorSpace = THREE.SRGBColorSpace;
+      TEXOBJ.set(name, t);
+      return t;
+    }).catch(() => { TEXOBJ.set(name, null); return null; }));
+  }
+  return TEXP.get(name);
+}
+
+const matCache = new Map();
+function materialFor(name, tinted) {
+  const key = name + (tinted ? '#t' : '');
+  if (!matCache.has(key)) {
+    matCache.set(key, new THREE.MeshLambertMaterial({
+      map: TEXOBJ.get(name) || null,
+      color: tinted ? TINT : 0xffffff,
+      side: THREE.DoubleSide,
+      alphaTest: 0.5
+    }));
+  }
+  return matCache.get(key);
+}
+
+// Map a model face's uv (in 0..16 units) onto a plane's default uvs.
+function setFaceUV(geo, uv, rot, img) {
+  const W = img ? img.width : 16;
+  const [u1, v1, u2, v2] = uv;
+  const attr = geo.attributes.uv;
+  for (let i = 0; i < 4; i++) {
+    let fu = attr.getX(i), fv = attr.getY(i);
+    for (let r = 0; r < ((rot / 90) | 0); r++) { const t = fu; fu = fv; fv = 1 - t; }
+    const px = u1 + fu * (u2 - u1);
+    const py = v1 + (1 - fv) * (v2 - v1);
+    attr.setXY(i, px / W, 1 - py / W);
+  }
+  attr.needsUpdate = true;
+}
+
+function texNamesOf(applies) {
+  const names = new Set();
+  for (const a of applies) {
+    const { elements, resolve } = resolveModel(a.model);
+    for (const el of elements)
+      for (const face of Object.values(el.faces || {})) {
+        const n = resolve(face.texture);
+        if (n) names.add(n);
+      }
+  }
+  return [...names];
+}
+
+/* ---------- block templates (built once per block, then cloned) ---------- */
+const colorFor = name => {
+  let h = 0;
+  for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return `hsl(${h % 360} 40% 55%)`;
+};
+const TPL = new Map();
+async function template(name) {
+  if (TPL.has(name)) return TPL.get(name);
+  const applies = pickApplies(STATES[name]);
+  await Promise.all(texNamesOf(applies).map(loadTex));
+
+  const root = new THREE.Group();
+  for (const a of applies) {
+    const { elements, resolve } = resolveModel(a.model);
+    const g = new THREE.Group();
+    g.rotation.set(-(a.x || 0) * DEG, -(a.y || 0) * DEG, 0);
+    for (const el of elements) {
+      const [x1, y1, z1] = el.from, [x2, y2, z2] = el.to;
+      const cx = (x1 + x2) / 2, cy = (y1 + y2) / 2, cz = (z1 + z2) / 2;
+      for (const [dir, face] of Object.entries(el.faces || {})) {
+        const tex = resolve(face.texture);
+        if (!tex) continue;
+        let w, h, pos, rot;
+        switch (dir) {
+          case 'north': w = x2 - x1; h = y2 - y1; pos = [cx, cy, z1]; rot = [0, Math.PI, 0]; break;
+          case 'south': w = x2 - x1; h = y2 - y1; pos = [cx, cy, z2]; rot = [0, 0, 0]; break;
+          case 'east':  w = z2 - z1; h = y2 - y1; pos = [x2, cy, cz]; rot = [0, Math.PI / 2, 0]; break;
+          case 'west':  w = z2 - z1; h = y2 - y1; pos = [x1, cy, cz]; rot = [0, -Math.PI / 2, 0]; break;
+          case 'up':    w = x2 - x1; h = z2 - z1; pos = [cx, y2, cz]; rot = [-Math.PI / 2, 0, 0]; break;
+          case 'down':  w = x2 - x1; h = z2 - z1; pos = [cx, y1, cz]; rot = [Math.PI / 2, 0, 0]; break;
+          default: continue;
+        }
+        if (w <= 0 || h <= 0) continue;
+        const geo = new THREE.PlaneGeometry(w / 16, h / 16);
+        setFaceUV(geo, face.uv || [0, 0, 16, 16], face.rotation || 0, TEXOBJ.get(tex));
+        const mesh = new THREE.Mesh(geo, materialFor(tex, face.tintindex !== undefined));
+        mesh.position.set((pos[0] - 8) / 16, (pos[1] - 8) / 16, (pos[2] - 8) / 16);
+        mesh.rotation.set(rot[0], rot[1], rot[2]);
+        g.add(mesh);
+      }
+    }
+    root.add(g);
+  }
+
+  if (!root.children.length) {
+    // no usable model (e.g. liquids): show a plain cube in a stable colour
+    const m = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ color: colorFor(name) }));
+    root.add(m);
+  }
+  TPL.set(name, root);
+  return root;
+}
+
+/* ---------- scene ---------- */
 const view = document.getElementById('view');
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -132,41 +304,23 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x12151c);
 const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 1000);
 camera.position.set(14, 16, 18);
-
 const controls = new OrbitControls(camera, canvas);
 controls.target.set(0, 2, 0);
 controls.enableDamping = true;
 controls.update();
 
-scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 1.1));
-const sun = new THREE.DirectionalLight(0xffffff, 1.2);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 1.2));
+const sun = new THREE.DirectionalLight(0xffffff, 1.1);
 sun.position.set(10, 20, 8);
 scene.add(sun);
+scene.add(new THREE.GridHelper(64, 64, 0x3a4150, 0x262b36));
 
-const grid = new THREE.GridHelper(64, 64, 0x3a4150, 0x262b36);
-scene.add(grid);
-
-// invisible ground plane used for picking empty space at y = 0
 const ground = new THREE.Mesh(
   new THREE.PlaneGeometry(64, 64),
   new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
 );
 ground.rotation.x = -Math.PI / 2;
 scene.add(ground);
-
-const boxGeo = new THREE.BoxGeometry(1, 1, 1);
-const matCache = new Map();
-function colorFor(id) {
-  const base = plainId(id).split('[')[0];
-  if (PALETTE_MAP.has(base)) return PALETTE_MAP.get(base);
-  let h = 0;
-  for (const ch of base) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  return `hsl(${h % 360} 45% 55%)`;
-}
-function matFor(id) {
-  if (!matCache.has(id)) matCache.set(id, new THREE.MeshLambertMaterial({ color: colorFor(id) }));
-  return matCache.get(id);
-}
 
 function resize() {
   const w = view.clientWidth, h = view.clientHeight;
@@ -179,34 +333,55 @@ resize();
 renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
 
 /* ---------- cell editing ---------- */
-function setCell(x, y, z, id) {
-  const k = K(x, y, z);
-  const c = cells.get(k);
-  if (c) { c.id = id; c.mesh.material = matFor(id); return; }
-  const mesh = new THREE.Mesh(boxGeo, matFor(id));
-  mesh.position.set(x + 0.5, y + 0.5, z + 0.5);
-  mesh.userData.key = k;
-  scene.add(mesh);
-  cells.set(k, { x, y, z, id, mesh });
-}
 function removeCell(x, y, z) {
   const k = K(x, y, z);
   const c = cells.get(k);
   if (!c) return;
-  scene.remove(c.mesh);
+  scene.remove(c.root);
   cells.delete(k);
 }
+async function placeCell(x, y, z, name) {
+  const tpl = await template(name);
+  removeCell(x, y, z);
+  const k = K(x, y, z);
+  const root = tpl.clone();
+  root.userData.key = k;
+  root.position.set(x + 0.5, y + 0.5, z + 0.5);
+  scene.add(root);
+  cells.set(k, { x, y, z, name, root });
+}
 
-/* ---------- picking ---------- */
 const ray = new THREE.Raycaster();
 const ndc = new THREE.Vector2();
 function pick(e) {
   const r = canvas.getBoundingClientRect();
   ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
   ray.setFromCamera(ndc, camera);
-  const meshes = [...cells.values()].map(c => c.mesh);
-  const hits = ray.intersectObjects([ground, ...meshes], false);
+  const roots = [...cells.values()].map(c => c.root);
+  const hits = ray.intersectObjects([ground, ...roots], true);
   return hits[0] || null;
+}
+
+async function edit(e) {
+  const erase = mode === 'erase' || e.button === 2 || e.shiftKey;
+  const hit = pick(e);
+  if (!hit) return;
+  if (hit.object === ground) {
+    if (!erase) await placeCell(Math.floor(hit.point.x), 0, Math.floor(hit.point.z), currentName);
+  } else {
+    let o = hit.object;
+    while (o && o.userData.key === undefined) o = o.parent;
+    if (!o) return;
+    const c = cells.get(o.userData.key);
+    if (!c) return;
+    if (erase) {
+      removeCell(c.x, c.y, c.z);
+    } else {
+      const n = hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
+      await placeCell(c.x + Math.round(n.x), c.y + Math.round(n.y), c.z + Math.round(n.z), currentName);
+    }
+  }
+  afterEdit();
 }
 
 let downAt = null;
@@ -215,51 +390,104 @@ canvas.addEventListener('pointerup', e => {
   if (!downAt) return;
   const moved = Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y);
   downAt = null;
-  if (moved > 5) return; // it was a drag (orbit), not a click
-  const erase = mode === 'erase' || e.button === 2 || e.shiftKey;
-  const hit = pick(e);
-  if (!hit) return;
-  if (hit.object === ground) {
-    if (!erase) setCell(Math.floor(hit.point.x), 0, Math.floor(hit.point.z), currentId);
-  } else {
-    const c = cells.get(hit.object.userData.key);
-    if (erase) {
-      removeCell(c.x, c.y, c.z);
-    } else {
-      const n = hit.face.normal;
-      setCell(c.x + Math.round(n.x), c.y + Math.round(n.y), c.z + Math.round(n.z), currentId);
-    }
-  }
-  afterEdit();
+  if (moved > 5) return; // a drag, i.e. orbiting
+  edit(e);
 });
 canvas.addEventListener('contextmenu', e => e.preventDefault());
 
-/* ---------- UI: palette, modes, custom id ---------- */
-const swWrap = document.getElementById('swatches');
-const swEls = new Map();
-for (const [name, color] of PALETTE) {
-  const b = document.createElement('div');
-  b.className = 'sw';
-  b.style.background = color;
-  b.textContent = name.replace(/_/g, ' ');
-  b.title = 'minecraft:' + name;
-  b.onclick = () => setCurrent(name);
-  swWrap.appendChild(b);
-  swEls.set(name, b);
+/* ---------- block list ---------- */
+const listEl = document.getElementById('list');
+const searchEl = document.getElementById('search');
+const thumbQueue = [];
+let thumbBusy = false;
+
+const thumbRenderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+thumbRenderer.setPixelRatio(1);
+thumbRenderer.setSize(128, 128, false);
+const thumbScene = new THREE.Scene();
+thumbScene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 1.2));
+const thumbSun = new THREE.DirectionalLight(0xffffff, 1.0);
+thumbSun.position.set(3, 6, 4);
+thumbScene.add(thumbSun);
+const thumbCam = new THREE.PerspectiveCamera(30, 1, 0.1, 100);
+thumbCam.position.set(2.3, 2.0, 2.8);
+thumbCam.lookAt(0, 0, 0);
+
+async function drawThumb(name, cv) {
+  const root = (await template(name)).clone();
+  thumbScene.add(root);
+  thumbRenderer.render(thumbScene, thumbCam);
+  thumbScene.remove(root);
+  const ctx = cv.getContext('2d');
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  ctx.drawImage(thumbRenderer.domElement, 0, 0, cv.width, cv.height);
+}
+async function pumpThumbs() {
+  if (thumbBusy) return;
+  thumbBusy = true;
+  while (thumbQueue.length) {
+    const { name, cv } = thumbQueue.shift();
+    try { await drawThumb(name, cv); } catch (_) {}
+  }
+  thumbBusy = false;
 }
 
-function setCurrent(id) {
-  currentId = id;
-  document.getElementById('cur').textContent = 'minecraft:' + id;
-  for (const [name, el] of swEls) el.classList.toggle('on', name === id);
-  document.getElementById('hud').textContent = `Mode: ${mode} · Block: ${id} · ${cells.size} blocks`;
+const observer = new IntersectionObserver(entries => {
+  for (const en of entries) {
+    if (!en.isIntersecting) continue;
+    const cv = en.target;
+    observer.unobserve(cv);
+    thumbQueue.push({ name: cv.dataset.name, cv });
+  }
+  pumpThumbs();
+}, { root: listEl, rootMargin: '200px' });
+
+function sizeLine(name) {
+  const s = boundsOf(pickApplies(STATES[name]));
+  if (!s) return 'no model';
+  const f = v => +v.toFixed(1);
+  const b = v => +(v / 16).toFixed(2);
+  return `W ${f(s.x)} · H ${f(s.y)} · D ${f(s.z)} px  (${b(s.x)} × ${b(s.y)} × ${b(s.z)} blocks)`;
 }
 
+function buildList() {
+  const frag = document.createDocumentFragment();
+  for (const name of NAMES) {
+    const item = document.createElement('div');
+    item.className = 'item';
+    item.dataset.name = name;
+    const cv = document.createElement('canvas');
+    cv.width = 96; cv.height = 96;
+    cv.dataset.name = name;
+    const txt = document.createElement('div');
+    const nm = document.createElement('div');
+    nm.className = 'nm';
+    nm.textContent = titleOf(name);
+    const sz = document.createElement('div');
+    sz.className = 'sz';
+    sz.textContent = sizeLine(name);
+    txt.append(nm, sz);
+    item.append(cv, txt);
+    item.onclick = () => setCurrent(name);
+    frag.appendChild(item);
+    observer.observe(cv);
+  }
+  listEl.appendChild(frag);
+}
+
+searchEl.addEventListener('input', () => {
+  const q = searchEl.value.trim().toLowerCase().replace(/ /g, '_');
+  for (const el of listEl.children) {
+    el.style.display = !q || el.dataset.name.includes(q) ? '' : 'none';
+  }
+});
+
+/* ---------- mode / state ---------- */
 function setMode(m) {
   mode = m;
   document.getElementById('modePlace').classList.toggle('on', m === 'place');
   document.getElementById('modeErase').classList.toggle('on', m === 'erase');
-  setCurrent(currentId);
+  hud();
 }
 document.getElementById('modePlace').onclick = () => setMode('place');
 document.getElementById('modeErase').onclick = () => setMode('erase');
@@ -270,76 +498,58 @@ document.getElementById('clear').onclick = () => {
   afterEdit();
 };
 
-const customInput = document.getElementById('customId');
-const customErr = document.getElementById('customErr');
-document.getElementById('useCustom').onclick = () => {
-  const v = customInput.value.trim();
-  if (!CUSTOM_RE.test(v)) {
-    customErr.textContent = 'Use a block id like oak_stairs or oak_stairs[facing=east].';
-    return;
-  }
-  customErr.textContent = '';
-  setCurrent(plainId(v));
-};
-
-/* ---------- persistence ---------- */
+function hud() {
+  document.getElementById('hud').textContent = `Mode: ${mode} · Block: ${titleOf(currentName)} · ${cells.size} blocks`;
+}
+function setCurrent(name) {
+  currentName = name;
+  document.getElementById('cur').textContent = 'minecraft:' + name;
+  for (const el of listEl.children) el.classList.toggle('on', el.dataset.name === name);
+  hud();
+}
 function save() {
   try {
-    localStorage.setItem(STORE_KEY, JSON.stringify([...cells.values()].map(({ x, y, z, id }) => ({ x, y, z, id }))));
+    localStorage.setItem(STORE_KEY, JSON.stringify([...cells.values()].map(({ x, y, z, name }) => ({ x, y, z, name }))));
   } catch (_) {}
 }
-function load() {
-  try {
-    const arr = JSON.parse(localStorage.getItem(STORE_KEY) || '[]');
-    for (const b of arr) setCell(b.x, b.y, b.z, b.id);
-  } catch (_) {}
-}
-function afterEdit() {
-  save();
-  setCurrent(currentId);
-}
+function afterEdit() { save(); hud(); }
 
 /* ---------- command generation ---------- */
-// Greedily merge same-block cells into boxes (fewer commands, fewer blocks needed).
+// Greedily merge same-block cells into boxes so each becomes one fill (or setblock).
 function computeBoxes() {
   const list = [...cells.values()].sort((a, b) => a.y - b.y || a.z - b.z || a.x - b.x);
   const done = new Set();
-  const free = (x, y, z, id) => {
+  const free = (x, y, z, name) => {
     const k = K(x, y, z);
     const c = cells.get(k);
-    return !!c && c.id === id && !done.has(k);
+    return !!c && c.name === name && !done.has(k);
   };
   const boxes = [];
   for (const c of list) {
     if (done.has(K(c.x, c.y, c.z))) continue;
-    const id = c.id;
+    const name = c.name;
     let x2 = c.x;
-    while (free(x2 + 1, c.y, c.z, id)) x2++;
-
+    while (free(x2 + 1, c.y, c.z, name)) x2++;
     let z2 = c.z;
-    grow_z: while (true) {
-      for (let x = c.x; x <= x2; x++) if (!free(x, c.y, z2 + 1, id)) break grow_z;
+    growZ: while (true) {
+      for (let x = c.x; x <= x2; x++) if (!free(x, c.y, z2 + 1, name)) break growZ;
       z2++;
     }
-
     let y2 = c.y;
-    grow_y: while (true) {
+    growY: while (true) {
       for (let z = c.z; z <= z2; z++)
         for (let x = c.x; x <= x2; x++)
-          if (!free(x, y2 + 1, z, id)) break grow_y;
+          if (!free(x, y2 + 1, z, name)) break growY;
       y2++;
     }
-
     for (let y = c.y; y <= y2; y++)
       for (let z = c.z; z <= z2; z++)
         for (let x = c.x; x <= x2; x++) done.add(K(x, y, z));
-
-    boxes.push({ x1: c.x, y1: c.y, z1: c.z, x2, y2, z2, id });
+    boxes.push({ x1: c.x, y1: c.y, z1: c.z, x2, y2, z2, name });
   }
   return boxes;
 }
 
-// "~" for zero, otherwise "~n" (works for negatives too)
 const fx = v => (v === 0 ? '~' : '~' + v);
 
 function generate() {
@@ -348,11 +558,7 @@ function generate() {
   const warnEl = document.getElementById('warn');
   out.innerHTML = '';
   warnEl.textContent = '';
-
-  if (!cells.size) {
-    summary.textContent = 'Place some blocks first.';
-    return;
-  }
+  if (!cells.size) { summary.textContent = 'Place some blocks first.'; return; }
 
   const dx = parseInt(document.getElementById('dx').value, 10) || 0;
   const dy = parseInt(document.getElementById('dy').value, 10) || 0;
@@ -364,31 +570,28 @@ function generate() {
     y: Math.min(...list.map(c => c.y)),
     z: Math.min(...list.map(c => c.z))
   };
-
   const boxes = computeBoxes();
   const N = boxes.length;
   const warnings = [];
 
-  // Command block #k sits at ~k ~ ~ from #1. Make sure the build never covers those spots.
+  // Command block #k sits at ~k ~ ~ from #1. The build must never cover that row.
   const built = new Set(list.map(c => [c.x - mn.x + dx, c.y - mn.y + dy, c.z - mn.z + dz].join(',')));
   const clashes = [];
   for (let k = 0; k < N; k++) if (built.has([k, 0, 0].join(','))) clashes.push(k + 1);
-  if (clashes.length) {
-    warnings.push(`The build covers the command block spot for #${clashes.join(', #')}. Raise the Y offset so the build sits above the row.`);
-  }
+  if (clashes.length) warnings.push(`The build covers the command block spot for #${clashes.join(', #')}. Raise the Y offset.`);
 
-  const bigBoxes = boxes.filter(b => (b.x2 - b.x1 + 1) * (b.y2 - b.y1 + 1) * (b.z2 - b.z1 + 1) > FILL_LIMIT);
-  if (bigBoxes.length) warnings.push(`${bigBoxes.length} box(es) exceed the 32768-block /fill limit.`);
+  const big = boxes.filter(b => (b.x2 - b.x1 + 1) * (b.y2 - b.y1 + 1) * (b.z2 - b.z1 + 1) > FILL_LIMIT);
+  if (big.length) warnings.push(`${big.length} box(es) exceed the 32768-block /fill limit.`);
   if (N > 200) warnings.push(`${N} command blocks is a lot. Consider a simpler build.`);
 
-  summary.textContent = `${cells.size} blocks → ${N} boxes → ${N} command block${N === 1 ? '' : 's'}`;
+  summary.textContent = `${cells.size} blocks → ${N} box${N === 1 ? '' : 'es'} → ${N} command block${N === 1 ? '' : 's'}`;
   warnEl.textContent = warnings.join('\n');
 
   boxes.forEach((b, k) => {
-    // Relative coordinates from THIS command block's position (#1 is at k=0, row runs east).
+    // Relative to THIS command block (#k+1 sits k blocks east of #1).
     const X1 = b.x1 - mn.x + dx - k, Y1 = b.y1 - mn.y + dy, Z1 = b.z1 - mn.z + dz;
     const X2 = b.x2 - mn.x + dx - k, Y2 = b.y2 - mn.y + dy, Z2 = b.z2 - mn.z + dz;
-    const block = b.id.includes(':') ? b.id : 'minecraft:' + b.id;
+    const block = 'minecraft:' + b.name;
     const single = b.x1 === b.x2 && b.y1 === b.y2 && b.z1 === b.z2;
     const cmd = single
       ? `/setblock ${fx(X1)} ${fx(Y1)} ${fx(Z1)} ${block}`
@@ -396,18 +599,13 @@ function generate() {
 
     const card = document.createElement('div');
     card.className = 'card';
-
     const head = document.createElement('div');
     head.className = 'ch';
     head.textContent = k === 0
-      ? `Command block #1: Impulse, Needs Redstone on. Place here.`
+      ? 'Command block #1: Impulse, Needs Redstone on. Place here.'
       : `Command block #${k + 1}: Chain, Always Active, Unconditional. Place at ~${k} ~ ~ from #1.`;
-    card.appendChild(head);
-
     const code = document.createElement('code');
     code.textContent = cmd;
-    card.appendChild(code);
-
     const btn = document.createElement('button');
     btn.textContent = 'Copy #' + (k + 1);
     btn.onclick = () => {
@@ -416,15 +614,35 @@ function generate() {
         () => { btn.textContent = 'Copy failed'; }
       );
     };
-    card.appendChild(btn);
+    card.append(head, code, btn);
     out.appendChild(card);
   });
 }
 document.getElementById('gen').onclick = generate;
 
-/* ---------- start ---------- */
-load();
-setCurrent(currentId);
+/* ---------- boot ---------- */
+(async () => {
+  try {
+    const [st, md] = await Promise.all([
+      fetch(ASSET + 'blocks_states.json').then(r => r.json()),
+      fetch(ASSET + 'blocks_models.json').then(r => r.json())
+    ]);
+    STATES = st;
+    MODELS = md;
+    NAMES = Object.keys(st).filter(n => !SKIP.has(n)).sort((a, b) => titleOf(a).localeCompare(titleOf(b)));
+    buildList();
+    document.getElementById('status').textContent = `${NAMES.length} blocks · textures load as you scroll`;
+    setCurrent(currentName);
+
+    const saved = JSON.parse(localStorage.getItem(STORE_KEY) || '[]');
+    await Promise.all(saved.filter(b => STATES[b.name]).map(b => placeCell(b.x, b.y, b.z, b.name)));
+    afterEdit();
+  } catch (err) {
+    document.getElementById('status').textContent = 'Could not load block data: ' + err.message;
+  }
+})();
+
+searchEl.dispatchEvent(new Event('input'));
 </script>
 </body>
 </html>
